@@ -98,6 +98,30 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .pump .mini b { display: block; font-family: var(--f-round); font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em }
 sup.nine { font-size: .55em; vertical-align: .62em; margin-left: 1px }
 
+/* Summary of the trip that was just saved, shown above the overall numbers */
+.pump.trip { gap: 12px }
+.trip .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px }
+.trip .head .lbl { display: block }
+.trip .where { display: block; font-size: .9375rem; font-weight: 600; color: var(--lcd-fg); margin-top: 3px; letter-spacing: 0; opacity: .9 }
+.trip .x { position: relative; z-index: 1; flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255,180,58,.14); color: var(--lcd-fg); display: grid; place-items: center; cursor: pointer; touch-action: manipulation; transition: transform .1s ease-out, background-color .1s }
+.trip .x:active { transform: scale(.9); background: rgba(255,180,58,.26) }
+.trip .x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none }
+.trip .mini { row-gap: 14px }
+.trip .cmp { display: block; font-size: .75rem; font-weight: 600; color: var(--lcd-dim); margin-top: 2px; letter-spacing: 0; font-variant-numeric: tabular-nums }
+.trip .cmp.down { color: #6BE39E } .trip .cmp.up { color: #FF8F85 }
+.trip .vs { display: inline-block; margin-top: 8px; border-radius: 999px; padding: 3px 10px; font-size: .8125rem; font-weight: 600; letter-spacing: 0; background: rgba(255,180,58,.12); color: var(--lcd-fg); font-variant-numeric: tabular-nums }
+.trip .vs.down { background: rgba(107,227,158,.14); color: #6BE39E } .trip .vs.up { background: rgba(255,143,133,.14); color: #FF8F85 }
+.trip .note { font-size: .8125rem; color: var(--lcd-dim); letter-spacing: 0; margin: 6px 0 0 }
+.trip .more { position: relative; z-index: 1; justify-self: center; border: 0; background: none; color: var(--lcd-fg); font-size: .9375rem; font-weight: 600; padding: 4px 10px; cursor: pointer; opacity: .85; display: inline-flex; align-items: center; gap: 6px }
+.trip .more:active { opacity: .45 }
+.trip .more svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round }
+html.motion .trip .more svg { animation: nudge 1.8s ease-in-out 1.2s 3 }
+@keyframes nudge { 0%, 100% { translate: 0 0 } 50% { translate: 0 3px } }
+html.motion .view > .trip { animation: tripIn .55s cubic-bezier(.2,.9,.25,1.06) both }
+@keyframes tripIn { from { opacity: 0; translate: 0 -12px; scale: .97 } }
+.view > .stack { scroll-margin-top: 72px }
+@media (min-width: 1000px) { .view > .trip { order: -2 } .view > .quick.half { order: -1 } }
+
 .kpis { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px }
 @media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, minmax(0,1fr)) } }
 .kpi { background: var(--surface); border: 1px solid var(--sep); border-radius: var(--r); padding: 12px 14px; display: grid; gap: 2px; min-width: 0 }
@@ -493,11 +517,13 @@ const area = (canvas, color) => { const g = canvas.getContext("2d").createLinear
 
 // ---------- navigation ----------
 const app = $("#app");
+let tripId = null;   // id of the fill-up just saved: its trip is summarised on top of the overview until dismissed
 let view = "uebersicht", statMode = "monat", statYear = null, confirmReset = false;
 const NAMES = { uebersicht: "Tankbuch", preise: "Spritpreise", verlauf: "Verlauf", statistik: "Statistik", einstellungen: "Einstellungen" };
 const car = () => S.fahrzeuge.find(f => f.id === S.aktiv) || S.fahrzeuge[0];
 
 function go(v) {
+  if (v !== "uebersicht") tripId = null;
   view = v; revealNext = true;
   document.querySelectorAll(".tabbar button[data-view]").forEach(b => b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   window.scrollTo(0, 0); render();
@@ -617,9 +643,11 @@ function vUebersicht(R) {
   const lastP = priced.at(-1), prevP = priced.at(-2);
   const dP = lastP && prevP ? lastP.preisProLiter - prevP.preisProLiter : null;
   const lastKm = list.filter(e => e.kmStand != null).at(-1);
-  return `
-  <div class="card half quick"><div class="quick-head"><h2>Tanken</h2>${CAN_PASTE ? `<button class="link" type="button" id="qPaste">Einfügen</button>` : ""}</div><div id="quickForm"></div></div>
-  <div class="half stack">
+  const trip = tripCard(R);
+  const quick = `<div class="card half quick"><div class="quick-head"><h2>Tanken</h2>${CAN_PASTE ? `<button class="link" type="button" id="qPaste">Einfügen</button>` : ""}</div><div id="quickForm"></div></div>`;
+  return `${trip}
+  ${trip ? "" : quick}
+  <div class="half stack" id="gesamt">
   <div class="pump" role="group" aria-label="Durchschnittsverbrauch">
     <div><div class="lbl">Ø Verbrauch · ${esc(car().name)}</div><span class="big">${cnt(R.avg, 2)}</span><span class="unit">l/100 km</span></div>
     <div class="mini">
@@ -635,6 +663,7 @@ function vUebersicht(R) {
     <div class="kpi"><span class="label">Gefahren ${year}</span><b>${cnt(ys.km, 0)} km</b><small>${fmt(ys.liters, 1)} Liter getankt</small></div>
   </div>
   </div>
+  ${trip ? quick : ""}
   <div class="card half"><h2>Verbrauch je Tankfüllung</h2><p class="sub">Deine letzten 30 vollen Tankfüllungen</p>
     ${legend([{ t: "line", c: "--accent", label: "Verbrauch" }, { t: "dash", c: "--amber", label: "Durchschnitt", v: fmt(R.avg, 2) + " l" }, { scale: ["good", "ok", "warn", "bad"] }])}<div class="chart-box"><canvas id="cV" aria-label="Verbrauch je Tankfüllung"></canvas></div></div>
   <div class="card half"><h2>Literpreis</h2><p class="sub">Was du an der Zapfsäule bezahlt hast</p>
@@ -643,6 +672,63 @@ function vUebersicht(R) {
   ${backupBanner()}
   <div class="section"><div class="section-head"><h2 class="section-title">Zuletzt getankt</h2><button class="link" data-go="verlauf">Alle</button></div>
     <div class="list">${list.slice(-3).reverse().map(e => fillRow(e, R.avg)).join("")}</div></div>`;
+}
+// ---------- the trip that was just saved ----------
+function tripCard(R) {
+  const i = R.list.findIndex(x => x.id === tripId); if (i < 0) return "";
+  const e = R.list[i], before = R.list.slice(0, i);
+  const prevKm = before.filter(x => x.kmStand != null).at(-1);
+  const dist = e._km ?? (prevKm && e.kmStand != null && e.kmStand > prevKm.kmStand ? e.kmStand - prevKm.kmStand : null);
+  const prevD = before.filter(x => x.datum && x.datum.length === 10).at(-1);
+  const days = prevD && e.datum && e.datum.length === 10 ? Math.round((Date.parse(e.datum) - Date.parse(prevD.datum)) / 864e5) : null;
+  const others = R.list.filter(x => x !== e), avgL = others.filter(x => x.liter != null).reduce((a, x, _, l) => a + x.liter / l.length, 0) || null, avgCost = others.filter(x => x.gesamtpreis != null).reduce((a, x, _, l) => a + x.gesamtpreis / l.length, 0) || null;
+  const all = periodStats(R.list), avgDist = R.seg.length ? R.sumKm / R.seg.length : null;
+  const per100 = e._v != null && e._cost ? e._cost / e._km * 100 : null;
+  // comparison with the overall average: green = cheaper / more economical, red = more expensive
+  const cmp = (v, ref, d, unit, neutral) => {
+    if (v == null || ref == null || !isFinite(v) || !isFinite(ref)) return `<span class="cmp">&nbsp;</span>`;
+    const diff = v - ref, same = Math.abs(diff) < Math.pow(10, -d) / 2;
+    const cls = same || neutral ? "" : diff < 0 ? "down" : "up";
+    return `<span class="cmp ${cls}">${same ? "± 0" : (diff > 0 ? "▲ +" : "▼ −") + fmt(Math.abs(diff), d)} zum Ø</span>`;
+  };
+  let vs = "", note = "";
+  if (e._v != null && R.avg != null) {
+    const diff = e._v - R.avg, pct = diff / R.avg * 100;
+    vs = Math.abs(pct) < 0.5 ? `<span class="vs">Genau dein Durchschnitt (${fmt(R.avg, 2)} l)</span>`
+      : `<span class="vs ${diff < 0 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${fmt(Math.abs(diff), 2)} l ${diff < 0 ? "weniger" : "mehr"} als dein Ø von ${fmt(R.avg, 2)} l (${diff < 0 ? "−" : "+"}${fmt(Math.abs(pct), 0)} %)</span>`;
+  } else if (e.vollgetankt === false) note = "Teilfüllung: Der Verbrauch wird beim nächsten Volltanken für die ganze Strecke berechnet.";
+  else if (e.kmStand == null || e.liter == null) note = "Für den Verbrauch fehlen Liter oder Kilometerstand.";
+  else note = "Für den Verbrauch braucht es zwei volle Tankfüllungen hintereinander.";
+  const big = e._v != null ? `<span class="big">${cnt(e._v, 2)}</span><span class="unit">l/100 km</span>`
+    : `<span class="big">${cnt(dist, 0)}</span><span class="unit">km gefahren</span>`;
+  const where = [e.datum ? dateLabel(e.datum) : null, e.uhrzeit, e.ort].filter(Boolean).map(esc).join(" · ");
+  return `<div class="pump trip" id="trip" role="group" aria-label="Deine letzte Fahrt">
+    <div class="head"><div><span class="lbl">Deine letzte Fahrt · ${esc(car().name)}</span>${where ? `<span class="where">${where}</span>` : ""}</div>
+      <button class="x" type="button" id="tripClose" aria-label="Zusammenfassung schließen"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
+    <div>${big}${vs ? `<div>${vs}</div>` : ""}${note ? `<p class="note">${note}</p>` : ""}</div>
+    <div class="mini">
+      <div><span class="lbl">Strecke km</span><b>${cnt(dist, 0)}</b>${cmp(dist, avgDist, 0, "", true)}</div>
+      <div><span class="lbl">Getankt l</span><b>${cnt(e.liter, 2)}</b>${e._l != null && Math.abs(e._l - e.liter) > 0.005 ? `<span class="cmp">${fmt(e._l, 2)} l mit Teilfüllung</span>` : cmp(e.liter, avgL, 2, "", true)}</div>
+      <div><span class="lbl">Kosten €</span><b>${cnt(e.gesamtpreis, 2)}</b>${cmp(e.gesamtpreis, avgCost, 2, "", true)}</div>
+      <div><span class="lbl">€ / Liter</span><b>${ppl(e.preisProLiter)}</b>${cmp(e.preisProLiter, all.preis, 3, "", false)}</div>
+      <div><span class="lbl">€ / 100 km</span><b>${cnt(per100, 2)}</b>${cmp(per100, R.costPer100, 2, "", false)}</div>
+      <div><span class="lbl">Tage</span><b>${cnt(days, 0)}</b><span class="cmp">${dist && days > 0 ? fmt(dist / days, 0) + " km pro Tag" : "seit dem letzten Tanken"}</span></div>
+    </div>
+    <button class="more" type="button" id="tripMore">Zur Gesamtstatistik<svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button>
+  </div>`;
+}
+function wireTrip() {
+  const el = $("#trip"); if (!el) return;
+  $("#tripMore").onclick = () => { haptic(8); $("#gesamt").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }); };
+  $("#tripClose").onclick = () => {
+    haptic(8); tripId = null;
+    const done = () => { el.remove(); tiles = tiles.filter(t => t.el !== el); };
+    if (reduced || !el.animate) return done();
+    const h = el.offsetHeight;
+    el.style.overflow = "hidden";
+    el.animate([{ opacity: 1, height: h + "px", marginBottom: "0px" }, { opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "-20px", scale: ".97" }],
+      { duration: 320, easing: "cubic-bezier(.3,.9,.3,1)", fill: "forwards" }).onfinish = done;
+  };
 }
 function parseShortcut(txt) {
   const o = {}, n = s => { const v = parseNum(s); return v == null || Number.isNaN(v) ? null : v; };
@@ -667,6 +753,7 @@ function fillQuick(o) {
 }
 function aUebersicht(R) {
   formInto($("#quickForm"), "q", null);
+  wireTrip();
   if (pendingFill) { fillQuick(pendingFill); pendingFill = null; toast("Werte übernommen. Prüfen und sichern."); }
   const qp = $("#qPaste"); if (qp) qp.onclick = async () => {
     try {
@@ -1123,11 +1210,13 @@ function wireForm(p, R, old) {
     const d = p === "q" ? today() : g("datum").value || (old && old.datum && old.datum.length === 7 ? old.datum : null) || (old ? null : today());
     const rec = { fahrzeug: old ? old.fahrzeug : car().id, datum: d, uhrzeit: p === "q" ? nowTime() : g("zeit").value || null, ort: g("ort").value.trim() || null, liter: L, preisProLiter: P, gesamtpreis: G, kmStand: km, vollgetankt: g("voll").checked };
     if (old) { const core = old.liter !== L || old.kmStand !== km; Object.assign(old, rec); if (core && old.luecke && L != null && km != null) old.luecke = false; }
-    else S.eintraege.push({ id: uid(), seq: S.eintraege.reduce((a, x) => Math.max(a, x.seq), 0) + 1, luecke: false, ...rec });
+    else { const id = uid(); S.eintraege.push({ id, seq: S.eintraege.reduce((a, x) => Math.max(a, x.seq), 0) + 1, luecke: false, ...rec }); tripId = id; }
     save(); haptic(15);
     if (p === "s") closeSheet(0);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
-    render(); toast(old ? "Änderungen gesichert" : "Tankvorgang gesichert");
+    if (!old && view !== "uebersicht") go("uebersicht");
+    else { render(); if (!old) window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }
+    toast(old ? "Änderungen gesichert" : "Tankvorgang gesichert");
   });
   const del = $("#del"); if (del && p === "s") del.onclick = () => { confirmDelete = true; renderForm(); };
   const yes = $("#delYes"); if (yes && p === "s") yes.onclick = () => { S.eintraege = S.eintraege.filter(x => x.id !== editId); save(); closeSheet(0); render(); toast("Tankvorgang gelöscht"); };
